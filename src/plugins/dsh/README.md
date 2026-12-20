@@ -23,6 +23,14 @@ It hooks three native DSH lifecycle events:
    # or for the current project:
    npx -y github:alysonhower/caveman install --providers=dsh --project --yes
    ```
-2. Open **Plugins** in DeepSeek Harness, choose **Add plugin**, and select:
-   - Global: `~/.dsh/skills/caveman/dsh-plugin` (or `$DSH_HOME/skills/caveman/dsh-plugin`)
-   - Project: `<project>/.dsh/skills/caveman/dsh-plugin`
+2. Activate the plugin bundle once per profile:
+   - **CLI profiles (`web`, `acp`, etc.):**
+     ```bash
+     dsh plugin --profile web add ~/.dsh/skills/caveman/dsh-plugin
+     dsh plugin --profile acp add ~/.dsh/skills/caveman/dsh-plugin
+     ```
+     *(Use `<project>/.dsh/skills/caveman/dsh-plugin` for a `--project` install.)*
+   - **Electron Desktop app (`desktop` profile):** managed exclusively by the app UI — open **Plugins → Add plugin** and select:
+     - Global: `~/.dsh/skills/caveman/dsh-plugin` (or `$DSH_HOME/skills/caveman/dsh-plugin`)
+     - Project: `<project>/.dsh/skills/caveman/dsh-plugin`
+   Future `npx` updates rewrite the linked folder in place, so you do not need to re-add the plugin.

@@ -96,7 +96,14 @@ npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --pr
 ```
 
 - **Codex:** run `/hooks` once to approve the Caveman `SessionStart` hook.
-- **DeepSeek Harness (`dsh`):** open **Plugins → Add plugin** and select `~/.dsh/skills/caveman/dsh-plugin` (or `.dsh/skills/caveman/dsh-plugin` for `--project`).
+- **DeepSeek Harness (`dsh`):** activate the plugin bundle once per profile:
+  - CLI profiles (`web`, `acp`, etc.):
+    ```bash
+    dsh plugin --profile web add ~/.dsh/skills/caveman/dsh-plugin
+    dsh plugin --profile acp add ~/.dsh/skills/caveman/dsh-plugin
+    ```
+    *(Replace `~/.dsh/...` with `./.dsh/skills/caveman/dsh-plugin` for `--project`.)*
+  - Electron Desktop app (`desktop` profile): managed exclusively by the app UI — open **Plugins → Add plugin** and select that `dsh-plugin` folder. Future `npx` updates are picked up automatically without re-adding.
 
 One command. Mac, Linux, Windows. Caveman find your agents and your logins, show what it change. Press Enter. Done. Needs Node.js 22.13+.
 
