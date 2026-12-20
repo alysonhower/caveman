@@ -107,7 +107,7 @@ test('installed standalone dsh plugin bundle works outside the repo tree', async
       fs.copyFileSync(path.join(ROOT, 'src', 'hooks', file), path.join(bundleDir, 'hooks', file));
     }
     for (const id of ['caveman', 'ultracave', 'megacave']) {
-      const dst = path.join(bundleDir, 'skills', id);
+      const dst = path.join(bundleDir, 'rules', id);
       fs.mkdirSync(dst, { recursive: true });
       fs.copyFileSync(path.join(ROOT, 'skills', id, 'SKILL.md'), path.join(dst, 'SKILL.md'));
     }

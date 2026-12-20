@@ -1431,7 +1431,7 @@ function installDsh(ctx) {
               OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(stage, 'hooks', file));
             }
             for (const id of AGY_HOOK_SKILLS) {
-              OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'skills', id, 'SKILL.md'));
+              OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'rules', id, 'SKILL.md'));
             }
           },
         }],

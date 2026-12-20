@@ -179,9 +179,9 @@ test('supports Impeccable-style `install --providers=codex,antigravity,dsh --glo
   const dshPluginDir = path.join(home, '.dsh', 'plugins', 'caveman');
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'index.js')));
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'hooks', 'caveman-config.js')));
-  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'caveman', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'ultracave', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'megacave', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'rules', 'caveman', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'rules', 'ultracave', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'rules', 'megacave', 'SKILL.md')));
 });
 
 test('supports --project scope and DeepSeek Harness (dsh) plugin without touching HOME', (t) => {
@@ -213,7 +213,7 @@ test('supports --project scope and DeepSeek Harness (dsh) plugin without touchin
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'index.js')));
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'cordis.patch.yml')));
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'hooks', 'caveman-config.js')));
-  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'ultracave', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'rules', 'ultracave', 'SKILL.md')));
 
   // HOME remains untouched for --project
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
