@@ -145,3 +145,13 @@ test('migrates legacy agy plugin on install and uninstall removes only caveman f
   assert.equal(fs.existsSync(path.join(configDir, 'caveman')), false);
   assert.equal(fs.existsSync(path.join(configDir, 'skills', 'caveman')), false);
 });
+
+test('supports Impeccable-style `install --providers=antigravity --global --yes` syntax', (t) => {
+  const { dir, configDir, env } = fixture(t);
+  const r = spawnSync(process.execPath, [INSTALLER, 'install', '--providers=antigravity', '--global', '--yes'], {
+    encoding: 'utf8', cwd: dir, env,
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const hooksManifest = JSON.parse(fs.readFileSync(path.join(configDir, 'hooks.json'), 'utf8'));
+  assert.ok(hooksManifest.caveman);
+});

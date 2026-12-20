@@ -106,6 +106,19 @@ function parseArgs(argv) {
       opts.withMcpShrink = upstreamArgs(raw);
       continue;
     }
+    if (a.startsWith('--providers=')) {
+      const raw = a.slice('--providers='.length);
+      if (!raw) die('error: --providers requires a comma-separated list of agents');
+      for (const part of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
+        opts.only.push(normalizeProviderAlias(part));
+      }
+      continue;
+    }
+    if (a.startsWith('--scope=')) {
+      const val = a.slice('--scope='.length);
+      if (val !== 'global' && val !== 'user') die(`error: unsupported --scope value: ${val} (only global is supported)`);
+      continue;
+    }
     switch (a) {
       case '--dry-run': opts.dryRun = true; break;
       case '--force': opts.force = true; break;
@@ -132,7 +145,21 @@ function parseArgs(argv) {
       case '--list': opts.listOnly = true; break;
       case '--no-color': opts.noColor = true; break;
       case '--uninstall': case '-u': opts.uninstall = true; break;
-      case '--non-interactive': opts.nonInteractive = true; break;
+      case 'install': case '--global': case '--user': break;
+      case '--scope': {
+        const val = argv[++i];
+        if (val !== 'global' && val !== 'user') die(`error: unsupported --scope value: ${val || '(empty)'} (only global is supported)`);
+        break;
+      }
+      case '--providers': {
+        const raw = argv[++i];
+        if (!raw) die('error: --providers requires a comma-separated list of agents');
+        for (const part of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
+          opts.only.push(normalizeProviderAlias(part));
+        }
+        break;
+      }
+      case '-y': case '--yes': case '--non-interactive': opts.nonInteractive = true; break;
       case '-h': case '--help': opts.help = true; break;
       // POSIX end-of-options marker. Older curl|bash flows pipe `-- --only foo`
       // through npx; some npx versions forward the literal `--`. Accept and
@@ -193,6 +220,12 @@ function parseArgs(argv) {
 }
 
 function die(msg) { process.stderr.write(msg + '\n'); process.exit(2); }
+
+function normalizeProviderAlias(raw) {
+  if (raw === 'antigravity' || raw === 'agy') return 'antigravity-cli';
+  if (raw === 'aider') return 'aider-desk';
+  return raw;
+}
 
 function upstreamArgs(value) {
   try { return parseCommandArgs(value); }
