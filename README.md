@@ -85,6 +85,19 @@ Pick your club:
 npx @caveman-ai/cli@latest
 ```
 
+**Direct skills + hooks installer (this fork — Codex, Antigravity CLI, DeepSeek Harness):**
+
+```bash
+# Global install (~/.codex/, ~/.gemini/config/, ~/.dsh/)
+npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --global --yes
+
+# Project-scoped install (.codex/, .agents/, .dsh/ in the current repo)
+npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --project --yes
+```
+
+- **Codex:** run `/hooks` once to approve the Caveman `SessionStart` hook.
+- **DeepSeek Harness (`dsh`):** open **Plugins → Add plugin** and select `~/.dsh/skills/caveman/dsh-plugin` (or `.dsh/skills/caveman/dsh-plugin` for `--project`).
+
 One command. Mac, Linux, Windows. Caveman find your agents and your logins, show what it change. Press Enter. Done. Needs Node.js 22.13+.
 
 After that, plain `claude` stays caveman'd. So do Codex, Gemini CLI, OpenCode, and [30+ more](./INSTALL.md). It runs on your machine, with your keys and your Claude Pro/Max login. One rock. That it.

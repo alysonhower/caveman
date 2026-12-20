@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Caveman hook",
+    "description": "Injects Caveman terse-mode rules at session start, tracks /caveman, /ultracave, /megacave, and off commands across turns, and passes the active mode to subagents.",
+    "detail": "README.md"
+  }
+}

@@ -155,3 +155,55 @@ test('supports Impeccable-style `install --providers=antigravity --global --yes`
   const hooksManifest = JSON.parse(fs.readFileSync(path.join(configDir, 'hooks.json'), 'utf8'));
   assert.ok(hooksManifest.caveman);
 });
+
+test('supports --project scope and DeepSeek Harness (dsh) skills + dsh-plugin bundle', (t) => {
+  const { dir, home, env } = fixture(t);
+  const project = path.join(dir, 'project');
+  fs.mkdirSync(project, { recursive: true });
+
+  const r = spawnSync(
+    process.execPath,
+    [INSTALLER, 'install', '--providers=antigravity,dsh', '--project', '--yes'],
+    { encoding: 'utf8', cwd: project, env },
+  );
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+
+  // Project Antigravity layout
+  assert.ok(fs.existsSync(path.join(project, '.agents', 'hooks.json')));
+  assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'caveman', 'SKILL.md')));
+  const agyHooks = JSON.parse(fs.readFileSync(path.join(project, '.agents', 'hooks.json'), 'utf8'));
+  assert.ok(agyHooks.caveman);
+
+  // Project DeepSeek Harness layout + self-contained dsh-plugin bundle
+  const dshPluginDir = path.join(project, '.dsh', 'skills', 'caveman', 'dsh-plugin');
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'index.js')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'cordis.patch.yml')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'hooks', 'caveman-config.js')));
+  assert.ok(fs.existsSync(path.join(project, '.dsh', 'skills', 'ultracave', 'SKILL.md')));
+
+  // HOME remains untouched for --project
+  assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+  assert.equal(fs.existsSync(path.join(home, '.dsh')), false);
+
+  // Global DSH install
+  const rGlobal = spawnSync(
+    process.execPath,
+    [INSTALLER, 'install', '--providers=deepseek-harness', '--global', '--yes'],
+    { encoding: 'utf8', cwd: project, env },
+  );
+  assert.equal(rGlobal.status, 0, rGlobal.stdout + rGlobal.stderr);
+  assert.ok(fs.existsSync(path.join(home, '.dsh', 'skills', 'caveman', 'dsh-plugin', 'index.js')));
+
+  // Project uninstall removes project files without touching global HOME
+  const rUn = spawnSync(
+    process.execPath,
+    [INSTALLER, '--uninstall', '--project', '--yes'],
+    { encoding: 'utf8', cwd: project, env },
+  );
+  assert.equal(rUn.status, 0, rUn.stdout + rUn.stderr);
+  assert.equal(fs.existsSync(path.join(project, '.agents', 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills', 'caveman')), false);
+  const agyHooksAfter = JSON.parse(fs.readFileSync(path.join(project, '.agents', 'hooks.json'), 'utf8'));
+  assert.equal(agyHooksAfter.caveman, undefined);
+  assert.ok(fs.existsSync(path.join(home, '.dsh', 'skills', 'caveman', 'dsh-plugin', 'index.js')), 'global DSH preserved');
+});
