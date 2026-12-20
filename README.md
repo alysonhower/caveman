@@ -88,22 +88,23 @@ npx @caveman-ai/cli@latest
 **Direct skills + hooks installer (this fork — Codex, Antigravity CLI, DeepSeek Harness):**
 
 ```bash
-# Global install (~/.codex/, ~/.gemini/config/, ~/.dsh/)
+# Global install (9 classic skills once in ~/.agents/skills/; hooks/plugins per agent)
 npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --global --yes
 
-# Project-scoped install (.codex/, .agents/, .dsh/ in the current repo)
+# Project-scoped install (9 classic skills in .agents/skills/; hooks/plugins in .codex/, .agents/, .dsh/plugins/)
 npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --project --yes
 ```
 
+- **Shared skills:** installs the 9 classic local skills (`caveman`, `ultracave`, `megacave`, `caveman-commit`, `caveman-review`, `caveman-help`, `caveman-stats`, `caveman-compress`, `cavecrew`) once in `~/.agents/skills/` (or `./.agents/skills/`) — no duplicate skill folders across agents and no Caveman Cloud bloat.
 - **Codex:** run `/hooks` once to approve the Caveman `SessionStart` hook.
-- **DeepSeek Harness (`dsh`):** activate the plugin bundle once per profile:
+- **DeepSeek Harness (`dsh`):** activate the standalone plugin bundle once per profile:
   - CLI profiles (`web`, `acp`, etc.):
     ```bash
-    dsh plugin --profile web add ~/.dsh/skills/caveman/dsh-plugin
-    dsh plugin --profile acp add ~/.dsh/skills/caveman/dsh-plugin
+    dsh plugin --profile web add ~/.dsh/plugins/caveman
+    dsh plugin --profile acp add ~/.dsh/plugins/caveman
     ```
-    *(Replace `~/.dsh/...` with `./.dsh/skills/caveman/dsh-plugin` for `--project`.)*
-  - Electron Desktop app (`desktop` profile): managed exclusively by the app UI — open **Plugins → Add plugin** and select that `dsh-plugin` folder. Future `npx` updates are picked up automatically without re-adding.
+    *(Replace `~/.dsh/plugins/caveman` with `./.dsh/plugins/caveman` for `--project`.)*
+  - Electron Desktop app (`desktop` profile): managed exclusively by the app UI — open **Plugins → Add plugin** and select `~/.dsh/plugins/caveman` (or `./.dsh/plugins/caveman`). Future `npx` updates are picked up automatically without re-adding.
 
 One command. Mac, Linux, Windows. Caveman find your agents and your logins, show what it change. Press Enter. Done. Needs Node.js 22.13+.
 

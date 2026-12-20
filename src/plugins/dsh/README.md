@@ -1,7 +1,9 @@
 # Caveman hook for DeepSeek Harness
 
-DeepSeek Harness has no external hook manifest, so Caveman ships as a native
-DSH Cordis plugin bundle inside the `caveman` skill (`dsh-plugin/`).
+DeepSeek Harness has no external hook manifest, so Caveman ships as a standalone
+DSH Cordis plugin bundle under `~/.dsh/plugins/caveman/` (or `./.dsh/plugins/caveman/`
+with `--project`), keeping DSH's `skills/` scanner free of duplicates while the
+9 classic skills live once in `~/.agents/skills/` (or `./.agents/skills/`).
 
 It hooks three native DSH lifecycle events:
 
@@ -26,11 +28,11 @@ It hooks three native DSH lifecycle events:
 2. Activate the plugin bundle once per profile:
    - **CLI profiles (`web`, `acp`, etc.):**
      ```bash
-     dsh plugin --profile web add ~/.dsh/skills/caveman/dsh-plugin
-     dsh plugin --profile acp add ~/.dsh/skills/caveman/dsh-plugin
+     dsh plugin --profile web add ~/.dsh/plugins/caveman
+     dsh plugin --profile acp add ~/.dsh/plugins/caveman
      ```
-     *(Use `<project>/.dsh/skills/caveman/dsh-plugin` for a `--project` install.)*
+     *(Use `./.dsh/plugins/caveman` for a `--project` install.)*
    - **Electron Desktop app (`desktop` profile):** managed exclusively by the app UI — open **Plugins → Add plugin** and select:
-     - Global: `~/.dsh/skills/caveman/dsh-plugin` (or `$DSH_HOME/skills/caveman/dsh-plugin`)
-     - Project: `<project>/.dsh/skills/caveman/dsh-plugin`
+     - Global: `~/.dsh/plugins/caveman` (or `$DSH_HOME/plugins/caveman`)
+     - Project: `<project>/.dsh/plugins/caveman`
    Future `npx` updates rewrite the linked folder in place, so you do not need to re-add the plugin.

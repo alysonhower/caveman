@@ -225,15 +225,15 @@ only at install time. Check the row with `node installer/install.js --list`.
 | Agent | Mechanism | Starts on its own |
 |---|---|---|
 | Claude Code | Plugin, or standalone hooks from the installer | Yes: SessionStart; SubagentStart for subagents |
-| Codex | `npx skills add -a codex` plus an owned SessionStart hook in `$CODEX_HOME/hooks.json` (`.codex/codex-sessionstart.js`) | Yes, once the user trusts the hook in `/hooks` (never pre-trust it) |
+| Codex | 9 classic skills in `~/.agents/skills/` (or `.agents/skills/` with `--project`) plus an owned SessionStart hook in `$CODEX_HOME/hooks.json` (`.codex/codex-sessionstart.js`) | Yes, once the user trusts the hook in `/hooks` (never pre-trust it) |
 | Gemini CLI | Extension with `GEMINI.md` context file | Yes |
 | opencode | Native plugin in `$OPENCODE_CONFIG_DIR/plugins/caveman/` plus a fenced `AGENTS.md` block | Yes; no statusline |
 | OpenClaw | Workspace skill plus a fenced block in `~/.openclaw/workspace/SOUL.md` (`installer/lib/openclaw.js`) | Yes |
 | Cursor | Plugin, or `--only cursor` (skills, cavecrew agents, one sessionStart hook). Pick one, not both | Yes |
 | Copilot CLI | Skills plus `$COPILOT_HOME/hooks/caveman.json` sessionStart hook | Yes |
 | Grok Build | Owned skill copies plus a fenced block in `$GROK_HOME/AGENTS.md` | Per xAI docs; not run live |
-| Antigravity CLI | Owned skills in `~/.gemini/config/skills/` (or `.agents/skills/` with `--project`) + hook payload + `caveman` entry in `hooks.json` | Yes: `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) |
-| DeepSeek Harness (`dsh`) | Owned skills in `~/.dsh/skills/` (or `.dsh/skills/` with `--project`) + native Cordis bundle at `skills/caveman/dsh-plugin` | Yes, once added in DSH Plugins (`agent/created`, `agent/pre-step`, `subagent/start`) |
+| Antigravity CLI | 9 classic skills in `~/.agents/skills/` (or `.agents/skills/` with `--project`) + hook payload in `~/.gemini/config/caveman/` (or `.agents/caveman/`) + `caveman` entry in `hooks.json` | Yes: `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) |
+| DeepSeek Harness (`dsh`) | 9 classic skills in `~/.agents/skills/` (or `.agents/skills/` with `--project`) + standalone Cordis plugin bundle at `~/.dsh/plugins/caveman/` (or `.dsh/plugins/caveman/`) | Yes, once added in DSH Plugins (`agent/created`, `agent/pre-step`, `subagent/start`) |
 | Windsurf, Cline, others | `npx skills add -a <profile>`; per-repo rules via `--with-init` | Host skill invocation or repo rule |
 
 opencode resolves `OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then

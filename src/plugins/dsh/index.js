@@ -37,9 +37,13 @@ function loadCavemanModules() {
 function loadSkillBody(cfg, hooksDir, mode, independentModes) {
   const id = cfg.canonicalMode(mode);
   if (!id || independentModes.has(id) || id === 'off') return null;
-  const candidates = id === 'caveman'
-    ? [join(PLUGIN_DIR, '..', 'SKILL.md'), join(PLUGIN_DIR, '..', '..', 'caveman', 'SKILL.md')]
-    : [join(PLUGIN_DIR, '..', '..', id, 'SKILL.md')];
+  const candidates = [
+    join(PLUGIN_DIR, 'skills', id, 'SKILL.md'),
+    ...(id === 'caveman'
+      ? [join(PLUGIN_DIR, '..', 'SKILL.md'), join(PLUGIN_DIR, '..', '..', 'caveman', 'SKILL.md')]
+      : [join(PLUGIN_DIR, '..', '..', id, 'SKILL.md')]),
+    join(PLUGIN_DIR, '..', '..', '..', 'skills', id, 'SKILL.md'),
+  ];
   for (const file of candidates) {
     if (!existsSync(file)) continue;
     try {

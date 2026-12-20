@@ -1,7 +1,8 @@
-// Antigravity CLI (`agy`): installs skills into ~/.gemini/config/skills/,
-// the owned hook payload into ~/.gemini/config/caveman/, and merges the named
-// `caveman` lifecycle hooks into ~/.gemini/config/hooks.json without touching
-// unrelated hooks. Also migrates off any legacy `agy plugin install caveman`.
+// Antigravity CLI (`agy`), Codex, and DeepSeek Harness (`dsh`):
+// installs the 9 classic local skills once into ~/.agents/skills/ (or
+// ./.agents/skills/ with --project) so agents never report duplicate skill
+// sources, keeps per-agent hooks/plugins in their own directories, and
+// migrates off any legacy `agy plugin install caveman`.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +17,7 @@ import { isolatedEnv } from './_isolated-env.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const INSTALLER = path.join(ROOT, 'installer/install.js');
 const SKILLS = ['caveman', 'ultracave', 'megacave', 'caveman-commit', 'caveman-review', 'caveman-help', 'caveman-stats', 'caveman-compress', 'cavecrew'];
+const EXCLUDED_SKILLS = ['caveman-optimize', 'caveman-setup', 'caveman-explore', 'caveman-learn', 'surgical-patch'];
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caveman agy '));
@@ -37,15 +39,19 @@ if (ARGV[1] === 'uninstall') fs.rmSync(${JSON.stringify(legacyMarker)}, { force:
   });
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
   const configDir = path.join(home, '.gemini', 'config');
-  return { dir, home, configDir, env, run, calls, legacyMarker };
+  const sharedSkillsDir = path.join(home, '.agents', 'skills');
+  return { dir, home, configDir, sharedSkillsDir, env, run, calls, legacyMarker };
 }
 
-test('installs global skills, hook runtime, and hooks.json while preserving existing hooks', (t) => {
-  const { home, configDir, run } = fixture(t);
+test('installs global skills once into ~/.agents/skills, hook runtime in ~/.gemini/config, and preserves existing hooks', (t) => {
+  const { home, configDir, sharedSkillsDir, run } = fixture(t);
   const hooksPath = path.join(configDir, 'hooks.json');
-  const otherSkill = path.join(configDir, 'skills', 'impeccable', 'SKILL.md');
-  fs.mkdirSync(path.dirname(otherSkill), { recursive: true });
-  fs.writeFileSync(otherSkill, '# impeccable\n');
+  const otherAgySkill = path.join(configDir, 'skills', 'impeccable', 'SKILL.md');
+  const otherSharedSkill = path.join(sharedSkillsDir, 'impeccable', 'SKILL.md');
+  fs.mkdirSync(path.dirname(otherAgySkill), { recursive: true });
+  fs.mkdirSync(path.dirname(otherSharedSkill), { recursive: true });
+  fs.writeFileSync(otherAgySkill, '# impeccable\n');
+  fs.writeFileSync(otherSharedSkill, '# impeccable\n');
   fs.writeFileSync(hooksPath, JSON.stringify({
     'ai-memory': { SessionStart: [{ type: 'command', command: 'echo mem' }] },
   }, null, 2));
@@ -57,9 +63,14 @@ test('installs global skills, hook runtime, and hooks.json while preserving exis
   }
 
   for (const id of SKILLS) {
-    assert.ok(fs.existsSync(path.join(configDir, 'skills', id, 'SKILL.md')), id);
+    assert.ok(fs.existsSync(path.join(sharedSkillsDir, id, 'SKILL.md')), `${id} in ~/.agents/skills`);
+    assert.equal(fs.existsSync(path.join(configDir, 'skills', id)), false, `${id} must not be duplicated in ~/.gemini/config/skills`);
   }
-  assert.ok(fs.existsSync(otherSkill), 'unrelated skills preserved');
+  for (const id of EXCLUDED_SKILLS) {
+    assert.equal(fs.existsSync(path.join(sharedSkillsDir, id)), false, `${id} must not be installed`);
+  }
+  assert.ok(fs.existsSync(otherAgySkill), 'unrelated agy skills preserved');
+  assert.ok(fs.existsSync(otherSharedSkill), 'unrelated shared skills preserved');
   for (const file of ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js']) {
     assert.deepEqual(
       fs.readFileSync(path.join(configDir, 'caveman', 'hooks', file)),
@@ -111,7 +122,7 @@ test('`agy` on PATH is detected without --only', (t) => {
 });
 
 test('refuses to touch malformed hooks.json and reports failure', (t) => {
-  const { configDir, run } = fixture(t);
+  const { configDir, sharedSkillsDir, run } = fixture(t);
   const hooksPath = path.join(configDir, 'hooks.json');
   fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(hooksPath, '{ broken json');
@@ -120,13 +131,15 @@ test('refuses to touch malformed hooks.json and reports failure', (t) => {
   assert.match(r.stderr, /antigravity-cli/);
   assert.equal(fs.readFileSync(hooksPath, 'utf8'), '{ broken json');
   assert.equal(fs.existsSync(path.join(configDir, 'caveman')), false, 'no orphan payload written');
+  assert.equal(fs.existsSync(path.join(sharedSkillsDir, 'caveman')), false, 'no orphan skills written');
 });
 
 test('migrates legacy agy plugin on install and uninstall removes only caveman files', (t) => {
-  const { configDir, run, calls, legacyMarker } = fixture(t);
+  const { configDir, sharedSkillsDir, run, calls, legacyMarker } = fixture(t);
   const hooksPath = path.join(configDir, 'hooks.json');
-  const otherSkill = path.join(configDir, 'skills', 'ponytail', 'SKILL.md');
+  const otherSkill = path.join(sharedSkillsDir, 'ponytail', 'SKILL.md');
   fs.mkdirSync(path.dirname(otherSkill), { recursive: true });
+  fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(otherSkill, '# ponytail\n');
   fs.writeFileSync(hooksPath, JSON.stringify({
     ponytail: { SessionStart: [{ type: 'command', command: 'echo ponytail' }] },
@@ -143,47 +156,69 @@ test('migrates legacy agy plugin on install and uninstall removes only caveman f
   assert.equal(after.caveman, undefined, 'caveman hook removed');
   assert.ok(fs.existsSync(otherSkill), 'unrelated skill preserved');
   assert.equal(fs.existsSync(path.join(configDir, 'caveman')), false);
-  assert.equal(fs.existsSync(path.join(configDir, 'skills', 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(sharedSkillsDir, 'caveman')), false);
 });
 
-test('supports Impeccable-style `install --providers=antigravity --global --yes` syntax', (t) => {
-  const { dir, configDir, env } = fixture(t);
-  const r = spawnSync(process.execPath, [INSTALLER, 'install', '--providers=antigravity', '--global', '--yes'], {
-    encoding: 'utf8', cwd: dir, env,
-  });
+test('supports Impeccable-style `install --providers=codex,antigravity,dsh --global --yes` without duplicating skills', (t) => {
+  const { dir, home, configDir, sharedSkillsDir, env } = fixture(t);
+  const r = spawnSync(
+    process.execPath,
+    [INSTALLER, 'install', '--providers=codex,antigravity,dsh', '--global', '--yes'],
+    { encoding: 'utf8', cwd: dir, env },
+  );
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const hooksManifest = JSON.parse(fs.readFileSync(path.join(configDir, 'hooks.json'), 'utf8'));
-  assert.ok(hooksManifest.caveman);
+
+  // Only the 9 classic local skills exist, exclusively under ~/.agents/skills/
+  assert.deepEqual(fs.readdirSync(sharedSkillsDir).sort(), [...SKILLS].sort());
+  assert.equal(fs.existsSync(path.join(configDir, 'skills')), false);
+  assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills')), false);
+
+  // Per-agent hooks and DSH plugin are cleanly separated
+  assert.ok(JSON.parse(fs.readFileSync(path.join(configDir, 'hooks.json'), 'utf8')).caveman);
+  assert.ok(fs.existsSync(path.join(home, '.codex', 'hooks.json')));
+  const dshPluginDir = path.join(home, '.dsh', 'plugins', 'caveman');
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'index.js')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'hooks', 'caveman-config.js')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'caveman', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'ultracave', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'megacave', 'SKILL.md')));
 });
 
-test('supports --project scope and DeepSeek Harness (dsh) skills + dsh-plugin bundle', (t) => {
+test('supports --project scope and DeepSeek Harness (dsh) plugin without touching HOME', (t) => {
   const { dir, home, env } = fixture(t);
   const project = path.join(dir, 'project');
   fs.mkdirSync(project, { recursive: true });
 
   const r = spawnSync(
     process.execPath,
-    [INSTALLER, 'install', '--providers=antigravity,dsh', '--project', '--yes'],
+    [INSTALLER, 'install', '--providers=codex,antigravity,dsh', '--project', '--yes'],
     { encoding: 'utf8', cwd: project, env },
   );
   assert.equal(r.status, 0, r.stdout + r.stderr);
 
-  // Project Antigravity layout
+  // Shared project skills live once in .agents/skills/
+  assert.deepEqual(fs.readdirSync(path.join(project, '.agents', 'skills')).sort(), [...SKILLS].sort());
+  assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills')), false);
+
+  // Project Antigravity hooks
   assert.ok(fs.existsSync(path.join(project, '.agents', 'hooks.json')));
-  assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'caveman', 'SKILL.md')));
   const agyHooks = JSON.parse(fs.readFileSync(path.join(project, '.agents', 'hooks.json'), 'utf8'));
   assert.ok(agyHooks.caveman);
 
-  // Project DeepSeek Harness layout + self-contained dsh-plugin bundle
-  const dshPluginDir = path.join(project, '.dsh', 'skills', 'caveman', 'dsh-plugin');
+  // Project Codex hooks
+  assert.ok(fs.existsSync(path.join(project, '.codex', 'hooks.json')));
+
+  // Project DeepSeek Harness standalone plugin bundle under .dsh/plugins/caveman
+  const dshPluginDir = path.join(project, '.dsh', 'plugins', 'caveman');
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'index.js')));
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'cordis.patch.yml')));
   assert.ok(fs.existsSync(path.join(dshPluginDir, 'hooks', 'caveman-config.js')));
-  assert.ok(fs.existsSync(path.join(project, '.dsh', 'skills', 'ultracave', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(dshPluginDir, 'skills', 'ultracave', 'SKILL.md')));
 
   // HOME remains untouched for --project
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
   assert.equal(fs.existsSync(path.join(home, '.dsh')), false);
+  assert.equal(fs.existsSync(path.join(home, '.agents')), false);
 
   // Global DSH install
   const rGlobal = spawnSync(
@@ -192,7 +227,8 @@ test('supports --project scope and DeepSeek Harness (dsh) skills + dsh-plugin bu
     { encoding: 'utf8', cwd: project, env },
   );
   assert.equal(rGlobal.status, 0, rGlobal.stdout + rGlobal.stderr);
-  assert.ok(fs.existsSync(path.join(home, '.dsh', 'skills', 'caveman', 'dsh-plugin', 'index.js')));
+  assert.ok(fs.existsSync(path.join(home, '.dsh', 'plugins', 'caveman', 'index.js')));
+  assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills')), false);
 
   // Project uninstall removes project files without touching global HOME
   const rUn = spawnSync(
@@ -202,8 +238,11 @@ test('supports --project scope and DeepSeek Harness (dsh) skills + dsh-plugin bu
   );
   assert.equal(rUn.status, 0, rUn.stdout + rUn.stderr);
   assert.equal(fs.existsSync(path.join(project, '.agents', 'caveman')), false);
-  assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills', 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(project, '.codex', 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(project, '.dsh', 'plugins', 'caveman')), false);
   const agyHooksAfter = JSON.parse(fs.readFileSync(path.join(project, '.agents', 'hooks.json'), 'utf8'));
   assert.equal(agyHooksAfter.caveman, undefined);
-  assert.ok(fs.existsSync(path.join(home, '.dsh', 'skills', 'caveman', 'dsh-plugin', 'index.js')), 'global DSH preserved');
+  assert.ok(fs.existsSync(path.join(home, '.dsh', 'plugins', 'caveman', 'index.js')), 'global DSH preserved');
+  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'caveman', 'SKILL.md')), 'global shared skills preserved');
 });

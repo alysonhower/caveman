@@ -94,3 +94,33 @@ test('caveman dsh-plugin handles agent/created, agent/pre-step mode switches, an
     else process.env.CAVEMAN_DEFAULT_MODE = prevDefault;
   }
 });
+
+test('installed standalone dsh plugin bundle works outside the repo tree', async () => {
+  const prevDefault = process.env.CAVEMAN_DEFAULT_MODE;
+  process.env.CAVEMAN_DEFAULT_MODE = 'caveman';
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'caveman-dsh-standalone-'));
+  try {
+    const bundleDir = path.join(tmpDir, 'plugins', 'caveman');
+    fs.cpSync(path.join(ROOT, 'src', 'plugins', 'dsh'), bundleDir, { recursive: true });
+    fs.mkdirSync(path.join(bundleDir, 'hooks'), { recursive: true });
+    for (const file of ['package.json', 'caveman-config.js', 'caveman-parse.js']) {
+      fs.copyFileSync(path.join(ROOT, 'src', 'hooks', file), path.join(bundleDir, 'hooks', file));
+    }
+    for (const id of ['caveman', 'ultracave', 'megacave']) {
+      const dst = path.join(bundleDir, 'skills', id);
+      fs.mkdirSync(dst, { recursive: true });
+      fs.copyFileSync(path.join(ROOT, 'skills', id, 'SKILL.md'), path.join(dst, 'SKILL.md'));
+    }
+
+    const { handlers } = await loadPlugin(path.join(bundleDir, 'index.js'));
+    const injected = [];
+    const agent = { session: { id: 'standalone-1', header: { cwd: tmpDir } }, inject: (m) => injected.push(m) };
+    await handlers.get('agent/created')({ agent, source: 'startup' });
+    assert.equal(injected.length, 1);
+    assert.match(injected[0].content[0].text, /CAVEMAN MODE ACTIVE/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (prevDefault === undefined) delete process.env.CAVEMAN_DEFAULT_MODE;
+    else process.env.CAVEMAN_DEFAULT_MODE = prevDefault;
+  }
+});

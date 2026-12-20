@@ -299,7 +299,7 @@ const PROVIDERS = [
   { id: 'opencode',   label: 'opencode',            mech: 'native opencode plugin',        detect: 'command:opencode' },
   { id: 'omp',        label: 'Oh My Pi (OMP)',      mech: 'native OMP plugin',             detect: 'command:omp' },
   { id: 'openclaw',   label: 'OpenClaw',            mech: 'workspace skill + SOUL.md',     detect: 'command:openclaw||dir:$HOME/.openclaw/workspace' },
-  { id: 'codex',      label: 'Codex CLI',           mech: 'npx skills add (codex) + SessionStart hook', detect: 'command:codex', profile: 'codex' },
+  { id: 'codex',      label: 'Codex CLI',           mech: '9 classic skills (~/.agents/skills) + SessionStart hook', detect: 'command:codex', profile: 'codex' },
 
   // IDE / VS Code-family — extension probes are precise. Cursor/Windsurf also
   // ship CLI binaries; we drop the dir fallback because the dir lingers after
@@ -327,8 +327,8 @@ const PROVIDERS = [
   // migrator, Foundry, a neovim manager), so those need the agent's dir too.
   { id: 'hermes',     label: 'Hermes Agent',        mech: 'native hermes skills copy',     detect: 'command:hermes' },
   { id: 'aider-desk', label: 'Aider Desk',          mech: 'native skills copy',   detect: 'command:aider-desk||macapp:aider-desk', profile: 'aider-desk' },
-  { id: 'antigravity-cli', label: 'Antigravity CLI', mech: 'skills + hooks.json',  detect: 'command:agy' },
-  { id: 'dsh',        label: 'DeepSeek Harness',    mech: 'skills + dsh-plugin',           detect: 'command:dsh' },
+  { id: 'antigravity-cli', label: 'Antigravity CLI', mech: '9 classic skills (~/.agents/skills) + hooks.json',  detect: 'command:agy' },
+  { id: 'dsh',        label: 'DeepSeek Harness',    mech: '9 classic skills (~/.agents/skills) + plugins/caveman', detect: 'command:dsh' },
   { id: 'amp',        label: 'Sourcegraph Amp',     mech: 'npx skills add (amp)',          detect: 'command:amp',             profile: 'amp' },
   { id: 'bob',        label: 'IBM Bob',             mech: 'npx skills add (bob)',          detect: 'command:bob&&dir:$HOME/.bob', profile: 'bob' },
   { id: 'codebuddy',  label: 'CodeBuddy Code',      mech: 'npx skills add (codebuddy)',    detect: 'command:codebuddy', profile: 'codebuddy' },
@@ -1296,16 +1296,76 @@ function installHermes(ctx) {
   process.stdout.write('\n');
 }
 
-// ── Antigravity CLI (agy) global skills + hooks.json ───────────────────────
-// Mirrors the Codex/Impeccable global layout: installs the skills into
-// ~/.gemini/config/skills/, the owned hook runtime into
-// ~/.gemini/config/caveman/ (hooks/ + skills/<mode>/SKILL.md), and merges a
-// named `caveman` entry into ~/.gemini/config/hooks.json without touching
-// unrelated hooks. Native lifecycle hooks (`SessionStart`, `PreInvocation`,
-// `PreToolUse` on `swarm`) replace static rules/AGENTS.md.
+// ── Shared classic skills (~/.agents/skills or ./.agents/skills) ───────────
+// Codex, Antigravity CLI, and DeepSeek Harness all scan ~/.agents/skills/
+// (global) and ./.agents/skills/ (project) natively. Installing the 9 classic
+// local Caveman skills once into that shared root avoids duplicate skill
+// discovery (`2 sources - agent resolves`) and skips Caveman Cloud / Claude-only
+// skills that `npx skills add --skill '*'` would pull in.
+const CLASSIC_SKILL_DIRS = HERMES_SKILL_DIRS;
+
+function sharedAgentsDir(opts) {
+  if (opts && opts.scope === 'project') return path.join(process.cwd(), '.agents');
+  return path.join(os.homedir(), '.agents');
+}
+
+function installSharedClassicSkills(ctx) {
+  const { note, warn, opts, repoRoot } = ctx;
+  const agentsRoot = sharedAgentsDir(opts);
+  const skillsDir = path.join(agentsRoot, 'skills');
+  if (opts.dryRun) {
+    note(`  would install ${CLASSIC_SKILL_DIRS.length} classic skills into ${skillsDir}`);
+    return;
+  }
+  const operations = [];
+  for (const name of CLASSIC_SKILL_DIRS) {
+    const srcDir = path.join(repoRoot, 'skills', name);
+    if (!fs.existsSync(srcDir)) {
+      warn(`  skill dir not found: ${srcDir}`);
+      continue;
+    }
+    operations.push({
+      relativePath: path.posix.join('skills', name),
+      write: (stage) => OWNED.copyPath(srcDir, stage),
+    });
+  }
+  OWNED.installOwned({
+    root: agentsRoot,
+    integration: 'shared-skills',
+    operations,
+    force: opts.force,
+    note,
+  });
+}
+
+function installCodex(ctx, prov) {
+  // Keep Bun & detached-script installs on the upstream `skills add` fallback.
+  if (IS_BUN || !ctx.repoRoot) {
+    installViaSkills(ctx, prov);
+    return;
+  }
+  const { say, warn, opts, results } = ctx;
+  results.detected++;
+  say('→ Codex CLI detected');
+  try {
+    installSharedClassicSkills(ctx);
+    results.installed.push('codex');
+    if (opts.withHooks !== false) installCodexHook(ctx);
+  } catch (error) {
+    warn(`  Codex CLI skill installation failed: ${error.message}`);
+    results.failed.push(['codex', error.message]);
+  }
+  process.stdout.write('\n');
+}
+
+// ── Antigravity CLI (agy) shared skills + hooks.json ───────────────────────
+// Installs the 9 classic skills once into ~/.agents/skills/ (or ./.agents/skills/
+// with --project), installs the owned hook runtime into ~/.gemini/config/caveman/
+// (or ./.agents/caveman/), and merges a named `caveman` entry into hooks.json
+// without touching unrelated hooks.
 const AGY_PLUGIN_NAME = 'caveman';
 const AGY_PAYLOAD_DIR = 'caveman';
-const AGY_SKILL_DIRS = HERMES_SKILL_DIRS;
+const AGY_SKILL_DIRS = CLASSIC_SKILL_DIRS;
 const AGY_HOOK_SKILLS = CODEX_HOOK_SKILLS;
 const AGY_HOOK_FILES = ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js'];
 
@@ -1347,52 +1407,41 @@ function installDsh(ctx) {
     return;
   }
   const dshDir = dshTargetDir(opts);
-  const pluginDir = path.join(dshDir, 'skills', 'caveman', 'dsh-plugin');
+  const pluginDir = path.join(dshDir, 'plugins', 'caveman');
   if (opts.dryRun) {
-    note(`  would install ${AGY_SKILL_DIRS.length} skills into ${path.join(dshDir, 'skills')}`);
-    note(`  would bundle the native DSH Cordis plugin into ${pluginDir}`);
+    installSharedClassicSkills(ctx);
+    if (opts.withHooks !== false) {
+      note(`  would bundle the native DSH Cordis plugin into ${pluginDir}`);
+    }
     results.installed.push('dsh');
     process.stdout.write('\n');
     return;
   }
   try {
-    const operations = [];
-    for (const name of AGY_SKILL_DIRS) {
-      const srcDir = path.join(repoRoot, 'skills', name);
-      if (!fs.existsSync(srcDir)) {
-        warn(`  skill dir not found: ${srcDir}`);
-        continue;
-      }
-      if (name === 'caveman' && opts.withHooks !== false) {
-        operations.push({
-          relativePath: path.posix.join('skills', name),
+    installSharedClassicSkills(ctx);
+    if (opts.withHooks !== false) {
+      OWNED.installOwned({
+        root: dshDir,
+        integration: 'dsh',
+        operations: [{
+          relativePath: path.posix.join('plugins', 'caveman'),
           write: (stage) => {
-            OWNED.copyPath(srcDir, stage);
-            const bundleStage = path.join(stage, 'dsh-plugin');
-            OWNED.copyPath(path.join(repoRoot, 'src', 'plugins', 'dsh'), bundleStage);
+            OWNED.copyPath(path.join(repoRoot, 'src', 'plugins', 'dsh'), stage);
             for (const file of DSH_PLUGIN_HOOK_FILES) {
-              OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(bundleStage, 'hooks', file));
+              OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(stage, 'hooks', file));
+            }
+            for (const id of AGY_HOOK_SKILLS) {
+              OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'skills', id, 'SKILL.md'));
             }
           },
-        });
-      } else {
-        operations.push({
-          relativePath: path.posix.join('skills', name),
-          write: (stage) => OWNED.copyPath(srcDir, stage),
-        });
-      }
+        }],
+        force: opts.force,
+        note,
+      });
+      note(`  DeepSeek Harness CLI:     dsh plugin --profile web add ${pluginDir}`);
+      note(`  DeepSeek Harness Desktop: open Plugins -> Add plugin and select ${pluginDir}`);
     }
-    OWNED.installOwned({
-      root: dshDir,
-      integration: 'dsh',
-      operations,
-      force: opts.force,
-      note,
-    });
     results.installed.push('dsh');
-    if (opts.withHooks !== false) {
-      note(`  DeepSeek Harness: open Plugins -> Add plugin and select ${pluginDir}`);
-    }
   } catch (error) {
     warn(`  DeepSeek Harness install failed: ${error.message}`);
     results.failed.push(['dsh', error.message]);
@@ -1451,9 +1500,9 @@ function installAntigravityCli(ctx) {
   const script = path.join(configDir, AGY_PAYLOAD_DIR, 'hooks', 'caveman-antigravity.js');
 
   if (opts.dryRun) {
-    note(`  would install ${AGY_SKILL_DIRS.length} skills into ${path.join(configDir, 'skills')}`);
-    note(`  would install the owned caveman hook payload under ${path.join(configDir, AGY_PAYLOAD_DIR)}`);
+    installSharedClassicSkills(ctx);
     if (opts.withHooks !== false) {
+      note(`  would install the owned caveman hook payload under ${path.join(configDir, AGY_PAYLOAD_DIR)}`);
       note(`  would merge a caveman entry into ${hooksPath}`);
     }
     results.installed.push('antigravity-cli');
@@ -1474,48 +1523,27 @@ function installAntigravityCli(ctx) {
   }
 
   try {
-    const operations = [];
-    const journalPath = OWNED.journalPaths(configDir, 'antigravity-cli').journalPath;
-    const alreadyOwned = fs.existsSync(journalPath);
-    for (const name of AGY_SKILL_DIRS) {
-      const srcDir = path.join(repoRoot, 'skills', name);
-      if (!fs.existsSync(srcDir)) {
-        warn(`  skill dir not found: ${srcDir}`);
-        continue;
-      }
-      // In project scope, Codex (`npx skills add`) and Antigravity share
-      // `.agents/skills/`. Skip pre-existing unowned skill copies created by
-      // Codex so OWNED doesn't refuse the install.
-      if (opts.scope === 'project' && !alreadyOwned && fs.existsSync(path.join(configDir, 'skills', name, 'SKILL.md'))) {
-        continue;
-      }
-      operations.push({
-        relativePath: path.posix.join('skills', name),
-        write: (stage) => OWNED.copyPath(srcDir, stage),
-      });
-    }
-    if (opts.withHooks !== false) {
-      operations.push({
-        relativePath: AGY_PAYLOAD_DIR,
-        write: (stage) => {
-          for (const file of AGY_HOOK_FILES) {
-            OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(stage, 'hooks', file));
-          }
-          for (const id of AGY_HOOK_SKILLS) {
-            OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'skills', id, 'SKILL.md'));
-          }
-        },
-      });
-    }
-    OWNED.installOwned({
-      root: configDir,
-      integration: 'antigravity-cli',
-      operations,
-      force: opts.force,
-      note,
-    });
+    installSharedClassicSkills(ctx);
 
     if (opts.withHooks !== false) {
+      OWNED.installOwned({
+        root: configDir,
+        integration: 'antigravity-cli',
+        operations: [{
+          relativePath: AGY_PAYLOAD_DIR,
+          write: (stage) => {
+            for (const file of AGY_HOOK_FILES) {
+              OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(stage, 'hooks', file));
+            }
+            for (const id of AGY_HOOK_SKILLS) {
+              OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'skills', id, 'SKILL.md'));
+            }
+          },
+        }],
+        force: opts.force,
+        note,
+      });
+
       const before = JSON.stringify(doc);
       doc.caveman = buildAgyHooksEntry(script, opts);
       if (JSON.stringify(doc) === before) {
@@ -2563,15 +2591,25 @@ function uninstallProject(ctx) {
     }
   }
 
-  // 3. Project DeepSeek Harness (.dsh/)
+  // 3. Project DeepSeek Harness (.dsh/plugins/caveman)
   const dshDir = dshTargetDir(opts);
   try {
     const removed = OWNED.uninstallOwned({ root: dshDir, integration: 'dsh', dryRun: opts.dryRun, note, warn });
-    if (removed.hadJournal && removed.changed.length === 0) ok('  removed project DeepSeek Harness caveman skills and dsh-plugin');
+    if (removed.hadJournal && removed.changed.length === 0) ok('  removed project DeepSeek Harness caveman plugin');
     if (removed.changed.length) cleanupFailed = true;
   } catch (error) {
     cleanupFailed = true;
     warn(`  project DeepSeek Harness cleanup incomplete: ${error.message}`);
+  }
+
+  // 4. Shared project classic skills (.agents/skills/)
+  try {
+    const removed = OWNED.uninstallOwned({ root: sharedAgentsDir(opts), integration: 'shared-skills', dryRun: opts.dryRun, note, warn });
+    if (removed.hadJournal && removed.changed.length === 0) ok('  removed project shared caveman skills');
+    if (removed.changed.length) cleanupFailed = true;
+  } catch (error) {
+    cleanupFailed = true;
+    warn(`  project shared skills cleanup incomplete: ${error.message}`);
   }
 
   return cleanupFailed ? 1 : 0;
@@ -2782,7 +2820,7 @@ function uninstall(ctx) {
     warn(`  Antigravity CLI cleanup incomplete; left integration untouched: ${error.message}`);
   }
 
-  // DeepSeek Harness skills + dsh-plugin — ownership journal is authority.
+  // DeepSeek Harness plugin (~/.dsh/plugins/caveman) — ownership journal is authority.
   const dshDir = dshTargetDir(opts);
   try {
     const removed = OWNED.uninstallOwned({
@@ -2792,11 +2830,27 @@ function uninstall(ctx) {
       note,
       warn,
     });
-    if (removed.hadJournal && removed.changed.length === 0) ok('  removed DeepSeek Harness caveman skills and dsh-plugin');
+    if (removed.hadJournal && removed.changed.length === 0) ok('  removed DeepSeek Harness caveman plugin');
     if (removed.changed.length) cleanupFailed = true;
   } catch (error) {
     cleanupFailed = true;
     warn(`  DeepSeek Harness cleanup incomplete; left integration untouched: ${error.message}`);
+  }
+
+  // Shared classic skills (~/.agents/skills/) — ownership journal is authority.
+  try {
+    const removed = OWNED.uninstallOwned({
+      root: sharedAgentsDir(opts),
+      integration: 'shared-skills',
+      dryRun: opts.dryRun,
+      note,
+      warn,
+    });
+    if (removed.hadJournal && removed.changed.length === 0) ok('  removed shared classic caveman skills');
+    if (removed.changed.length) cleanupFailed = true;
+  } catch (error) {
+    cleanupFailed = true;
+    warn(`  shared skills cleanup incomplete; left integration untouched: ${error.message}`);
   }
 
   // Legacy Antigravity CLI plugin. agy owns its copy; same idempotency probe as gemini.
@@ -3319,6 +3373,7 @@ async function main() {
     if (prov.id === 'omp')      { installOmp(ctx); continue; }
     if (prov.id === 'openclaw') { installOpenclaw(ctx); continue; }
     if (prov.id === 'hermes')   { installHermes(ctx); continue; }
+    if (prov.id === 'codex')    { installCodex(ctx, prov); continue; }
     if (prov.id === 'antigravity-cli') { installAntigravityCli(ctx); continue; }
     if (prov.id === 'dsh') { installDsh(ctx); continue; }
     if (prov.profile || PROVIDER_SKILLS.usesNativeSkills(prov.id)) { installViaSkills(ctx, prov); continue; }
