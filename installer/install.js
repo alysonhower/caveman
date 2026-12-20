@@ -286,7 +286,7 @@ const PROVIDERS = [
   // migrator, Foundry, a neovim manager), so those need the agent's dir too.
   { id: 'hermes',     label: 'Hermes Agent',        mech: 'native hermes skills copy',     detect: 'command:hermes' },
   { id: 'aider-desk', label: 'Aider Desk',          mech: 'native skills copy',   detect: 'command:aider-desk||macapp:aider-desk', profile: 'aider-desk' },
-  { id: 'antigravity-cli', label: 'Antigravity CLI', mech: 'agy plugin install',           detect: 'command:agy' },
+  { id: 'antigravity-cli', label: 'Antigravity CLI', mech: 'global skills + hooks.json',  detect: 'command:agy' },
   { id: 'amp',        label: 'Sourcegraph Amp',     mech: 'npx skills add (amp)',          detect: 'command:amp',             profile: 'amp' },
   { id: 'bob',        label: 'IBM Bob',             mech: 'npx skills add (bob)',          detect: 'command:bob&&dir:$HOME/.bob', profile: 'bob' },
   { id: 'codebuddy',  label: 'CodeBuddy Code',      mech: 'npx skills add (codebuddy)',    detect: 'command:codebuddy', profile: 'codebuddy' },
@@ -1249,29 +1249,41 @@ function installHermes(ctx) {
   process.stdout.write('\n');
 }
 
-// ── Antigravity CLI (agy) plugin ───────────────────────────────────────────
-// `agy plugin install <dir>` copies a plugin into agy's own plugin root, so the
-// staging copy is temporary and agy owns the lifecycle. Native lifecycle hooks
-// (`hooks.json`) replace the static rules/AGENTS.md so SessionStart activates
-// the configured mode per conversation, PreInvocation handles /caveman,
-// /ultracave, /megacave, off/status, one-shot modes, and reinforcement, and
-// PreToolUse on `swarm` appends the active ruleset to fresh worker briefs.
+// ── Antigravity CLI (agy) global skills + hooks.json ───────────────────────
+// Mirrors the Codex/Impeccable global layout: installs the skills into
+// ~/.gemini/config/skills/, the owned hook runtime into
+// ~/.gemini/config/caveman/ (hooks/ + skills/<mode>/SKILL.md), and merges a
+// named `caveman` entry into ~/.gemini/config/hooks.json without touching
+// unrelated hooks. Native lifecycle hooks (`SessionStart`, `PreInvocation`,
+// `PreToolUse` on `swarm`) replace static rules/AGENTS.md.
 const AGY_PLUGIN_NAME = 'caveman';
+const AGY_PAYLOAD_DIR = 'caveman';
 const AGY_SKILL_DIRS = HERMES_SKILL_DIRS;
+const AGY_HOOK_SKILLS = CODEX_HOOK_SKILLS;
 const AGY_HOOK_FILES = ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js'];
-const AGY_HOOKS_MANIFEST = {
-  caveman: {
+
+function agyConfigDir() {
+  return path.join(os.homedir(), '.gemini', 'config');
+}
+
+function buildAgyHooksEntry(script, opts) {
+  const cmdFor = (event) => (
+    IS_WIN
+      ? 'node ' + PLATFORM_PATHS.hookCommand(script, [event])
+      : PLATFORM_PATHS.hookCommand(hookNode(opts), [script, event])
+  );
+  return {
     SessionStart: [
       {
         type: 'command',
-        command: 'node hooks/caveman-antigravity.js session-start',
+        command: cmdFor('session-start'),
         timeout: 15,
       },
     ],
     PreInvocation: [
       {
         type: 'command',
-        command: 'node hooks/caveman-antigravity.js pre-invocation',
+        command: cmdFor('pre-invocation'),
         timeout: 15,
       },
     ],
@@ -1281,14 +1293,14 @@ const AGY_HOOKS_MANIFEST = {
         hooks: [
           {
             type: 'command',
-            command: 'node hooks/caveman-antigravity.js pre-tool-use',
+            command: cmdFor('pre-tool-use'),
             timeout: 15,
           },
         ],
       },
     ],
-  },
-};
+  };
+}
 
 function installAntigravityCli(ctx) {
   const { say, note, warn, opts, repoRoot, results } = ctx;
@@ -1300,40 +1312,92 @@ function installAntigravityCli(ctx) {
     process.stdout.write('\n');
     return;
   }
+  const configDir = agyConfigDir();
+  const hooksPath = path.join(configDir, 'hooks.json');
+  const script = path.join(configDir, AGY_PAYLOAD_DIR, 'hooks', 'caveman-antigravity.js');
+
   if (opts.dryRun) {
-    note(`  would stage a ${AGY_PLUGIN_NAME} plugin (${AGY_SKILL_DIRS.length} skills + hooks.json + ${AGY_HOOK_FILES.length} hook files)`);
-    runSpawn('agy', ['plugin', 'install', `<staging>/${AGY_PLUGIN_NAME}`], null, true);
+    note(`  would install ${AGY_SKILL_DIRS.length} skills into ${path.join(configDir, 'skills')}`);
+    note(`  would install the owned caveman hook payload under ${path.join(configDir, AGY_PAYLOAD_DIR)}`);
+    if (opts.withHooks !== false) {
+      note(`  would merge a caveman entry into ${hooksPath}`);
+    }
     results.installed.push('antigravity-cli');
     process.stdout.write('\n');
     return;
   }
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'caveman-agy-'));
+
+  // Read hooks.json before writing files so an unreadable hooks.json leaves no orphan payload.
+  let doc = null;
+  if (opts.withHooks !== false) {
+    doc = SETTINGS.readSettings(hooksPath);
+    if (!doc) {
+      warn(`  ${hooksPath} is unparseable or has an unexpected shape; left untouched.`);
+      results.failed.push(['antigravity-cli', `${hooksPath} unparseable; nothing changed`]);
+      process.stdout.write('\n');
+      return;
+    }
+  }
+
   try {
-    const pluginDir = path.join(staging, AGY_PLUGIN_NAME);
-    const hooksDir = path.join(pluginDir, 'hooks');
-    fs.mkdirSync(hooksDir, { recursive: true });
-    fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify({
-      name: AGY_PLUGIN_NAME,
-      description: 'Caveman: terse replies, every technical fact kept',
-    }, null, 2) + '\n');
-    fs.writeFileSync(path.join(pluginDir, 'hooks.json'), JSON.stringify(AGY_HOOKS_MANIFEST, null, 2) + '\n');
-    for (const file of AGY_HOOK_FILES) {
-      fs.copyFileSync(path.join(repoRoot, 'src', 'hooks', file), path.join(hooksDir, file));
-    }
+    const operations = [];
     for (const name of AGY_SKILL_DIRS) {
-      fs.cpSync(path.join(repoRoot, 'skills', name), path.join(pluginDir, 'skills', name), { recursive: true });
+      const srcDir = path.join(repoRoot, 'skills', name);
+      if (!fs.existsSync(srcDir)) {
+        warn(`  skill dir not found: ${srcDir}`);
+        continue;
+      }
+      operations.push({
+        relativePath: path.posix.join('skills', name),
+        write: (stage) => OWNED.copyPath(srcDir, stage),
+      });
     }
-    if (spawnOk(runSpawn('agy', ['plugin', 'install', pluginDir], null, false))) {
-      results.installed.push('antigravity-cli');
-      note('  new agy sessions run caveman lifecycle hooks; use /caveman off or `agy plugin disable caveman` to turn it off');
-    } else {
-      results.failed.push(['antigravity-cli', 'agy plugin install failed']);
+    if (opts.withHooks !== false) {
+      operations.push({
+        relativePath: AGY_PAYLOAD_DIR,
+        write: (stage) => {
+          for (const file of AGY_HOOK_FILES) {
+            OWNED.copyPath(path.join(repoRoot, 'src', 'hooks', file), path.join(stage, 'hooks', file));
+          }
+          for (const id of AGY_HOOK_SKILLS) {
+            OWNED.copyPath(path.join(repoRoot, 'skills', id, 'SKILL.md'), path.join(stage, 'skills', id, 'SKILL.md'));
+          }
+        },
+      });
     }
+    OWNED.installOwned({
+      root: configDir,
+      integration: 'antigravity-cli',
+      operations,
+      force: opts.force,
+      note,
+    });
+
+    if (opts.withHooks !== false) {
+      const before = JSON.stringify(doc);
+      doc.caveman = buildAgyHooksEntry(script, opts);
+      if (JSON.stringify(doc) === before) {
+        note(`  ${hooksPath} already has the caveman hooks`);
+      } else {
+        SETTINGS.writeSettings(hooksPath, doc);
+        note(`  merged caveman hooks into ${hooksPath}`);
+      }
+    }
+
+    // Migrate cleanly off any legacy `agy plugin install caveman` copy so hooks never fire twice.
+    if (hasCmd('agy')) {
+      const probe = captureSpawn('agy', ['plugin', 'list']);
+      if (spawnOk(probe) && /"name":\s*"caveman"/.test(probe.stdout || '')) {
+        runSpawn('agy', ['plugin', 'uninstall', AGY_PLUGIN_NAME], null, false);
+        note('  removed legacy Antigravity caveman plugin to avoid duplicate hooks');
+      }
+    }
+
+    results.installed.push('antigravity-cli');
+    note('  new agy sessions run caveman lifecycle hooks; use /caveman off to turn it off');
   } catch (error) {
     warn(`  Antigravity CLI install failed: ${error.message}`);
     results.failed.push(['antigravity-cli', error.message]);
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
   }
   process.stdout.write('\n');
 }
@@ -2451,7 +2515,42 @@ function uninstall(ctx) {
     warn(`  Cursor cleanup incomplete; left integration untouched: ${error.message}`);
   }
 
-  // Antigravity CLI plugin. agy owns its copy; same idempotency probe as gemini.
+  // Antigravity CLI global skills + hooks.json — ownership journal is authority.
+  const agyDir = agyConfigDir();
+  try {
+    const removed = OWNED.uninstallOwned({
+      root: agyDir,
+      integration: 'antigravity-cli',
+      dryRun: opts.dryRun,
+      note,
+      warn,
+    });
+    if (removed.hadJournal && removed.changed.length === 0) ok('  removed Antigravity CLI caveman skills and hook payload');
+    if (removed.changed.length) cleanupFailed = true;
+    if (removed.hadJournal && removed.changed.length === 0) {
+      const agyHooksPath = path.join(agyDir, 'hooks.json');
+      if (fs.existsSync(agyHooksPath)) {
+        const agyDoc = SETTINGS.readSettings(agyHooksPath);
+        if (agyDoc && Object.prototype.hasOwnProperty.call(agyDoc, 'caveman')) {
+          if (opts.dryRun) {
+            note(`  would remove caveman hooks from ${agyHooksPath}`);
+          } else {
+            delete agyDoc.caveman;
+            SETTINGS.writeSettings(agyHooksPath, agyDoc);
+            ok(`  removed caveman hooks from ${agyHooksPath}`);
+          }
+        } else if (!agyDoc) {
+          cleanupFailed = true;
+          warn(`  ${agyHooksPath} is unparseable; left untouched.`);
+        }
+      }
+    }
+  } catch (error) {
+    cleanupFailed = true;
+    warn(`  Antigravity CLI cleanup incomplete; left integration untouched: ${error.message}`);
+  }
+
+  // Legacy Antigravity CLI plugin. agy owns its copy; same idempotency probe as gemini.
   if (hasCmd('agy')) {
     const probe = captureSpawn('agy', ['plugin', 'list']);
     if (spawnOk(probe) && /"name":\s*"caveman"/.test(probe.stdout || '')) {

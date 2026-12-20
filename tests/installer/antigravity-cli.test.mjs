@@ -1,7 +1,7 @@
-// Antigravity CLI (`agy`): the installer stages a plugin (plugin.json,
-// hooks.json, hooks/, skills/) and hands it to `agy plugin install`, which
-// copies it into agy's own plugin root. A stub `agy` records argv and snapshots
-// the staged directory, since the installer deletes its staging copy afterwards.
+// Antigravity CLI (`agy`): installs skills into ~/.gemini/config/skills/,
+// the owned hook payload into ~/.gemini/config/caveman/, and merges the named
+// `caveman` lifecycle hooks into ~/.gemini/config/hooks.json without touching
+// unrelated hooks. Also migrates off any legacy `agy plugin install caveman`.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,17 +23,12 @@ function fixture(t) {
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   const log = path.join(dir, 'agy.log');
-  const installed = path.join(dir, 'installed');
+  const legacyMarker = path.join(dir, 'legacy-plugin');
   nodeStub(path.join(dir, 'bin'), 'agy', `
 import fs from 'node:fs';
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(ARGV) + '\\n');
-if (ARGV[1] === 'install') {
-  if (process.env.AGY_FAIL === '1') process.exit(1);
-  fs.rmSync(${JSON.stringify(installed)}, { recursive: true, force: true });
-  fs.cpSync(ARGV[2], ${JSON.stringify(installed)}, { recursive: true });
-}
-if (ARGV[1] === 'list') console.log(JSON.stringify({ imports: fs.existsSync(${JSON.stringify(installed)}) ? [{ name: 'caveman', source: 'antigravity' }] : null }, null, 2));
-if (ARGV[1] === 'uninstall') fs.rmSync(${JSON.stringify(installed)}, { recursive: true, force: true });
+if (ARGV[1] === 'list') console.log(JSON.stringify({ imports: fs.existsSync(${JSON.stringify(legacyMarker)}) ? [{ name: 'caveman', source: 'antigravity' }] : null }, null, 2));
+if (ARGV[1] === 'uninstall') fs.rmSync(${JSON.stringify(legacyMarker)}, { force: true });
 `);
   // Only the stub (and node, which Windows shims need by name) on PATH.
   const env = stubEnv(isolatedEnv(home), path.join(dir, 'bin'));
@@ -41,65 +36,112 @@ if (ARGV[1] === 'uninstall') fs.rmSync(${JSON.stringify(installed)}, { recursive
     encoding: 'utf8', cwd: dir, env: { ...env, ...extra },
   });
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
-  return { dir, env, run, calls, installed };
+  const configDir = path.join(home, '.gemini', 'config');
+  return { dir, home, configDir, env, run, calls, legacyMarker };
 }
 
-test('stages the plugin with skills and lifecycle hooks, then hands it to agy', (t) => {
-  const { run, calls, installed } = fixture(t);
-  const r = run(['--only', 'antigravity-cli']);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const [install] = calls().filter((argv) => argv[1] === 'install');
-  assert.deepEqual(install.slice(0, 2), ['plugin', 'install']);
-  assert.equal(path.basename(install[2]), 'caveman');
-  assert.equal(fs.existsSync(install[2]), false, 'staging copy is cleaned up');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(installed, 'plugin.json'), 'utf8')).name, 'caveman');
-  for (const id of SKILLS) assert.ok(fs.existsSync(path.join(installed, 'skills', id, 'SKILL.md')), id);
-  assert.equal(fs.existsSync(path.join(installed, 'rules', 'AGENTS.md')), false, 'static rule replaced by lifecycle hooks');
-  const hooksManifest = JSON.parse(fs.readFileSync(path.join(installed, 'hooks.json'), 'utf8'));
-  assert.deepEqual(hooksManifest.caveman.SessionStart, [
-    { type: 'command', command: 'node hooks/caveman-antigravity.js session-start', timeout: 15 },
-  ]);
-  assert.deepEqual(hooksManifest.caveman.PreInvocation, [
-    { type: 'command', command: 'node hooks/caveman-antigravity.js pre-invocation', timeout: 15 },
-  ]);
-  assert.deepEqual(hooksManifest.caveman.PreToolUse, [
-    {
-      matcher: 'swarm',
-      hooks: [{ type: 'command', command: 'node hooks/caveman-antigravity.js pre-tool-use', timeout: 15 }],
-    },
-  ]);
+test('installs global skills, hook runtime, and hooks.json while preserving existing hooks', (t) => {
+  const { home, configDir, run } = fixture(t);
+  const hooksPath = path.join(configDir, 'hooks.json');
+  const otherSkill = path.join(configDir, 'skills', 'impeccable', 'SKILL.md');
+  fs.mkdirSync(path.dirname(otherSkill), { recursive: true });
+  fs.writeFileSync(otherSkill, '# impeccable\n');
+  fs.writeFileSync(hooksPath, JSON.stringify({
+    'ai-memory': { SessionStart: [{ type: 'command', command: 'echo mem' }] },
+  }, null, 2));
+
+  // Run twice to verify idempotency.
+  for (let i = 0; i < 2; i++) {
+    const r = run(['--only', 'antigravity-cli']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  }
+
+  for (const id of SKILLS) {
+    assert.ok(fs.existsSync(path.join(configDir, 'skills', id, 'SKILL.md')), id);
+  }
+  assert.ok(fs.existsSync(otherSkill), 'unrelated skills preserved');
   for (const file of ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js']) {
     assert.deepEqual(
-      fs.readFileSync(path.join(installed, 'hooks', file)),
+      fs.readFileSync(path.join(configDir, 'caveman', 'hooks', file)),
       fs.readFileSync(path.join(ROOT, 'src', 'hooks', file)),
       file,
     );
   }
+  for (const id of ['caveman', 'ultracave', 'megacave']) {
+    assert.ok(fs.existsSync(path.join(configDir, 'caveman', 'skills', id, 'SKILL.md')), id);
+  }
+
+  const hooksManifest = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+  assert.ok(hooksManifest['ai-memory'], 'unrelated hooks preserved');
+  assert.equal(hooksManifest.caveman.SessionStart.length, 1);
+  assert.match(hooksManifest.caveman.SessionStart[0].command, /caveman-antigravity\.js"\s+"session-start"/);
+  assert.equal(hooksManifest.caveman.PreInvocation.length, 1);
+  assert.match(hooksManifest.caveman.PreInvocation[0].command, /caveman-antigravity\.js"\s+"pre-invocation"/);
+  assert.equal(hooksManifest.caveman.PreToolUse.length, 1);
+  assert.equal(hooksManifest.caveman.PreToolUse[0].matcher, 'swarm');
+  assert.match(hooksManifest.caveman.PreToolUse[0].hooks[0].command, /caveman-antigravity\.js"\s+"pre-tool-use"/);
+
+  // Verify the registered SessionStart hook executes cleanly on POSIX shells.
+  if (fs.existsSync('/bin/sh')) {
+    const hookRun = spawnSync('/bin/sh', ['-c', hooksManifest.caveman.SessionStart[0].command], {
+      env: {
+        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        HOME: home,
+        ANTIGRAVITY_CONVERSATION_ID: 'test-conv',
+        ANTIGRAVITY_APP_DATA_DIR: path.join(home, '.gemini', 'antigravity-cli'),
+      },
+      input: JSON.stringify({ conversationId: 'test-conv', cwd: home, workspacePaths: [home] }),
+      encoding: 'utf8',
+    });
+    assert.equal(hookRun.status, 0, hookRun.stderr);
+    const out = JSON.parse(hookRun.stdout);
+    assert.match(out.injectSteps[0].systemMessage.systemMessage, /CAVEMAN MODE ACTIVE/);
+  }
 });
 
 test('`agy` on PATH is detected without --only', (t) => {
-  const { dir, env, calls } = fixture(t);
+  const { dir, configDir, env } = fixture(t);
   // Keep macOS system apps (Cursor.app etc.) out of detection.
   const preload = path.join(dir, 'hide-system-apps.cjs');
   fs.writeFileSync(preload, `const fs = require('fs'); const exists = fs.existsSync; fs.existsSync = p => String(p).startsWith('/Applications/') ? false : exists(p);`);
   const r = spawnSync(process.execPath, ['--require', preload, INSTALLER, '--non-interactive'], { encoding: 'utf8', cwd: dir, env });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(calls().some((argv) => argv[1] === 'install'));
+  const hooksManifest = JSON.parse(fs.readFileSync(path.join(configDir, 'hooks.json'), 'utf8'));
+  assert.ok(hooksManifest.caveman);
 });
 
-test('a failed agy install is reported', (t) => {
-  const { run } = fixture(t);
-  const r = run(['--only', 'antigravity-cli'], { AGY_FAIL: '1' });
+test('refuses to touch malformed hooks.json and reports failure', (t) => {
+  const { configDir, run } = fixture(t);
+  const hooksPath = path.join(configDir, 'hooks.json');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(hooksPath, '{ broken json');
+  const r = run(['--only', 'antigravity-cli']);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /antigravity-cli/);
+  assert.equal(fs.readFileSync(hooksPath, 'utf8'), '{ broken json');
+  assert.equal(fs.existsSync(path.join(configDir, 'caveman')), false, 'no orphan payload written');
 });
 
-test('uninstall removes the plugin only when agy lists it', (t) => {
-  const { run, calls, installed } = fixture(t);
-  assert.equal(run(['--uninstall']).status, 0);
-  assert.equal(calls().some((argv) => argv[1] === 'uninstall'), false);
+test('migrates legacy agy plugin on install and uninstall removes only caveman files', (t) => {
+  const { configDir, run, calls, legacyMarker } = fixture(t);
+  const hooksPath = path.join(configDir, 'hooks.json');
+  const otherSkill = path.join(configDir, 'skills', 'ponytail', 'SKILL.md');
+  fs.mkdirSync(path.dirname(otherSkill), { recursive: true });
+  fs.writeFileSync(otherSkill, '# ponytail\n');
+  fs.writeFileSync(hooksPath, JSON.stringify({
+    ponytail: { SessionStart: [{ type: 'command', command: 'echo ponytail' }] },
+  }, null, 2));
+  fs.writeFileSync(legacyMarker, '1');
+
   assert.equal(run(['--only', 'antigravity-cli']).status, 0);
-  assert.equal(run(['--uninstall']).status, 0);
   assert.deepEqual(calls().filter((argv) => argv[1] === 'uninstall'), [['plugin', 'uninstall', 'caveman']]);
-  assert.equal(fs.existsSync(installed), false);
+  assert.equal(fs.existsSync(legacyMarker), false);
+
+  assert.equal(run(['--uninstall']).status, 0);
+  const after = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+  assert.ok(after.ponytail, 'unrelated hook preserved');
+  assert.equal(after.caveman, undefined, 'caveman hook removed');
+  assert.ok(fs.existsSync(otherSkill), 'unrelated skill preserved');
+  assert.equal(fs.existsSync(path.join(configDir, 'caveman')), false);
+  assert.equal(fs.existsSync(path.join(configDir, 'skills', 'caveman')), false);
 });

@@ -232,7 +232,7 @@ only at install time. Check the row with `node installer/install.js --list`.
 | Cursor | Plugin, or `--only cursor` (skills, cavecrew agents, one sessionStart hook). Pick one, not both | Yes |
 | Copilot CLI | Skills plus `$COPILOT_HOME/hooks/caveman.json` sessionStart hook | Yes |
 | Grok Build | Owned skill copies plus a fenced block in `$GROK_HOME/AGENTS.md` | Per xAI docs; not run live |
-| Antigravity CLI | `agy plugin install` of a staged plugin with `hooks.json` and `hooks/caveman-antigravity.js` | Yes: `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) |
+| Antigravity CLI | Owned global skills in `~/.gemini/config/skills/` + hook payload in `~/.gemini/config/caveman/` + `caveman` entry in `~/.gemini/config/hooks.json` | Yes: `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) |
 | Windsurf, Cline, others | `npx skills add -a <profile>`; per-repo rules via `--with-init` | Host skill invocation or repo rule |
 
 opencode resolves `OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then
