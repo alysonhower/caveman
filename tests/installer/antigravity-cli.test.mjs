@@ -1,7 +1,7 @@
-// Antigravity CLI (`agy`): the installer stages a plugin (plugin.json, skills,
-// rules/AGENTS.md) and hands it to `agy plugin install`, which copies it into
-// agy's own plugin root. A stub `agy` records argv and snapshots the staged
-// directory, since the installer deletes its staging copy afterwards.
+// Antigravity CLI (`agy`): the installer stages a plugin (plugin.json,
+// hooks.json, hooks/, skills/) and hands it to `agy plugin install`, which
+// copies it into agy's own plugin root. A stub `agy` records argv and snapshots
+// the staged directory, since the installer deletes its staging copy afterwards.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +44,7 @@ if (ARGV[1] === 'uninstall') fs.rmSync(${JSON.stringify(installed)}, { recursive
   return { dir, env, run, calls, installed };
 }
 
-test('stages the plugin with skills and the always-on rule, then hands it to agy', (t) => {
+test('stages the plugin with skills and lifecycle hooks, then hands it to agy', (t) => {
   const { run, calls, installed } = fixture(t);
   const r = run(['--only', 'antigravity-cli']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -54,10 +54,27 @@ test('stages the plugin with skills and the always-on rule, then hands it to agy
   assert.equal(fs.existsSync(install[2]), false, 'staging copy is cleaned up');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(installed, 'plugin.json'), 'utf8')).name, 'caveman');
   for (const id of SKILLS) assert.ok(fs.existsSync(path.join(installed, 'skills', id, 'SKILL.md')), id);
-  assert.equal(
-    fs.readFileSync(path.join(installed, 'rules', 'AGENTS.md'), 'utf8'),
-    fs.readFileSync(path.join(ROOT, 'src/rules/caveman-activate.md'), 'utf8'),
-  );
+  assert.equal(fs.existsSync(path.join(installed, 'rules', 'AGENTS.md')), false, 'static rule replaced by lifecycle hooks');
+  const hooksManifest = JSON.parse(fs.readFileSync(path.join(installed, 'hooks.json'), 'utf8'));
+  assert.deepEqual(hooksManifest.caveman.SessionStart, [
+    { type: 'command', command: 'node hooks/caveman-antigravity.js session-start', timeout: 15 },
+  ]);
+  assert.deepEqual(hooksManifest.caveman.PreInvocation, [
+    { type: 'command', command: 'node hooks/caveman-antigravity.js pre-invocation', timeout: 15 },
+  ]);
+  assert.deepEqual(hooksManifest.caveman.PreToolUse, [
+    {
+      matcher: 'swarm',
+      hooks: [{ type: 'command', command: 'node hooks/caveman-antigravity.js pre-tool-use', timeout: 15 }],
+    },
+  ]);
+  for (const file of ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js']) {
+    assert.deepEqual(
+      fs.readFileSync(path.join(installed, 'hooks', file)),
+      fs.readFileSync(path.join(ROOT, 'src', 'hooks', file)),
+      file,
+    );
+  }
 });
 
 test('`agy` on PATH is detected without --only', (t) => {

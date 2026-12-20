@@ -1251,13 +1251,44 @@ function installHermes(ctx) {
 
 // ── Antigravity CLI (agy) plugin ───────────────────────────────────────────
 // `agy plugin install <dir>` copies a plugin into agy's own plugin root, so the
-// staging copy is temporary and agy owns the lifecycle. Always-on comes from
-// the plugin's rules/AGENTS.md, which agy merges into the active rule set while
-// the plugin is enabled; agy has no session-start hook (PreInvocation runs
-// before every model call). Checked live with agy 1.2.17: caveman voice with
-// the rule, normal prose without it or with the plugin disabled.
+// staging copy is temporary and agy owns the lifecycle. Native lifecycle hooks
+// (`hooks.json`) replace the static rules/AGENTS.md so SessionStart activates
+// the configured mode per conversation, PreInvocation handles /caveman,
+// /ultracave, /megacave, off/status, one-shot modes, and reinforcement, and
+// PreToolUse on `swarm` appends the active ruleset to fresh worker briefs.
 const AGY_PLUGIN_NAME = 'caveman';
 const AGY_SKILL_DIRS = HERMES_SKILL_DIRS;
+const AGY_HOOK_FILES = ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js'];
+const AGY_HOOKS_MANIFEST = {
+  caveman: {
+    SessionStart: [
+      {
+        type: 'command',
+        command: 'node hooks/caveman-antigravity.js session-start',
+        timeout: 15,
+      },
+    ],
+    PreInvocation: [
+      {
+        type: 'command',
+        command: 'node hooks/caveman-antigravity.js pre-invocation',
+        timeout: 15,
+      },
+    ],
+    PreToolUse: [
+      {
+        matcher: 'swarm',
+        hooks: [
+          {
+            type: 'command',
+            command: 'node hooks/caveman-antigravity.js pre-tool-use',
+            timeout: 15,
+          },
+        ],
+      },
+    ],
+  },
+};
 
 function installAntigravityCli(ctx) {
   const { say, note, warn, opts, repoRoot, results } = ctx;
@@ -1270,7 +1301,7 @@ function installAntigravityCli(ctx) {
     return;
   }
   if (opts.dryRun) {
-    note(`  would stage a ${AGY_PLUGIN_NAME} plugin (${AGY_SKILL_DIRS.length} skills + rules/AGENTS.md)`);
+    note(`  would stage a ${AGY_PLUGIN_NAME} plugin (${AGY_SKILL_DIRS.length} skills + hooks.json + ${AGY_HOOK_FILES.length} hook files)`);
     runSpawn('agy', ['plugin', 'install', `<staging>/${AGY_PLUGIN_NAME}`], null, true);
     results.installed.push('antigravity-cli');
     process.stdout.write('\n');
@@ -1279,18 +1310,22 @@ function installAntigravityCli(ctx) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'caveman-agy-'));
   try {
     const pluginDir = path.join(staging, AGY_PLUGIN_NAME);
-    fs.mkdirSync(path.join(pluginDir, 'rules'), { recursive: true });
+    const hooksDir = path.join(pluginDir, 'hooks');
+    fs.mkdirSync(hooksDir, { recursive: true });
     fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify({
       name: AGY_PLUGIN_NAME,
       description: 'Caveman: terse replies, every technical fact kept',
     }, null, 2) + '\n');
-    fs.copyFileSync(path.join(repoRoot, 'src', 'rules', 'caveman-activate.md'), path.join(pluginDir, 'rules', 'AGENTS.md'));
+    fs.writeFileSync(path.join(pluginDir, 'hooks.json'), JSON.stringify(AGY_HOOKS_MANIFEST, null, 2) + '\n');
+    for (const file of AGY_HOOK_FILES) {
+      fs.copyFileSync(path.join(repoRoot, 'src', 'hooks', file), path.join(hooksDir, file));
+    }
     for (const name of AGY_SKILL_DIRS) {
       fs.cpSync(path.join(repoRoot, 'skills', name), path.join(pluginDir, 'skills', name), { recursive: true });
     }
     if (spawnOk(runSpawn('agy', ['plugin', 'install', pluginDir], null, false))) {
       results.installed.push('antigravity-cli');
-      note('  new agy sessions start in caveman mode; `agy plugin disable caveman` turns it off');
+      note('  new agy sessions run caveman lifecycle hooks; use /caveman off or `agy plugin disable caveman` to turn it off');
     } else {
       results.failed.push(['antigravity-cli', 'agy plugin install failed']);
     }

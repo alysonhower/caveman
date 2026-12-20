@@ -123,6 +123,7 @@ from `skills/caveman/SKILL.md` plus the fixed tail in
 | `caveman-stats.js --record` | SessionEnd | Append one snapshot of the named transcript to `.caveman-history.jsonl` |
 | `caveman-statusline.sh` / `.ps1` | statusline | `[CAVEMAN]`, `[ULTRACAVE]`, `[MEGACAVE]`, or `[CAVEMAN:<ONE-SHOT>]`; nothing when off |
 | `caveman-host-session-start.js <host>` | Cursor and Copilot CLI sessionStart | Emit the resolved mode's skill under the host's key; writes no state |
+| `caveman-antigravity.js <event>` | Antigravity `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) | Per-session mode state, `/caveman*` switches, one-shot restore, reinforcement, and swarm brief injection |
 
 Shared modules: `caveman-config.js` (config resolution and every mode-state
 read and write) and `caveman-parse.js` (mode-change parsing).
@@ -231,7 +232,7 @@ only at install time. Check the row with `node installer/install.js --list`.
 | Cursor | Plugin, or `--only cursor` (skills, cavecrew agents, one sessionStart hook). Pick one, not both | Yes |
 | Copilot CLI | Skills plus `$COPILOT_HOME/hooks/caveman.json` sessionStart hook | Yes |
 | Grok Build | Owned skill copies plus a fenced block in `$GROK_HOME/AGENTS.md` | Per xAI docs; not run live |
-| Antigravity CLI | `agy plugin install` of a staged plugin with `rules/AGENTS.md` | Yes |
+| Antigravity CLI | `agy plugin install` of a staged plugin with `hooks.json` and `hooks/caveman-antigravity.js` | Yes: `SessionStart`, `PreInvocation`, `PreToolUse` (`swarm`) |
 | Windsurf, Cline, others | `npx skills add -a <profile>`; per-repo rules via `--with-init` | Host skill invocation or repo rule |
 
 opencode resolves `OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then
