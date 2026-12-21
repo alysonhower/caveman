@@ -95,7 +95,7 @@ npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --gl
 npx -y github:alysonhower/caveman install --providers=codex,antigravity,dsh --project --yes
 ```
 
-- **Shared skills:** installs the 9 classic local skills (`caveman`, `ultracave`, `megacave`, `caveman-commit`, `caveman-review`, `caveman-help`, `caveman-stats`, `caveman-compress`, `cavecrew`) once in `~/.agents/skills/` (or `./.agents/skills/`) — no duplicate skill folders across agents and no Caveman Cloud bloat.
+- **Shared skills:** installs the 9 classic local skills (`caveman`, `ultracave`, `megacave`, `caveman-commit`, `caveman-review`, `caveman-help`, `caveman-stats`, `caveman-compress`, `cavecrew`) once in `~/.agents/skills/` (or `./.agents/skills/`) — no duplicate skill folders across agents and no Caveman Cloud bloat. On `--global`, Antigravity CLI also registers `~/.agents/skills/` in `~/.gemini/config/skills.json` (excluding any skills already under `~/.gemini/config/skills/`, such as Impeccable) so global skills appear in every workspace.
 - **Codex:** run `/hooks` once to approve the Caveman `SessionStart` hook.
 - **DeepSeek Harness (`dsh`):** activate the standalone plugin bundle once per profile:
   - CLI profiles (`web`, `acp`, etc.):

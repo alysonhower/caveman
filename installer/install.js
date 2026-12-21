@@ -1485,6 +1485,27 @@ function buildAgyHooksEntry(script, opts) {
   };
 }
 
+function resolveAgyEntryPath(rawPath, configDir, home) {
+  if (typeof rawPath !== 'string' || !rawPath) return '';
+  if (rawPath === '~') return path.resolve(home);
+  if (rawPath.startsWith('~/') || rawPath.startsWith('~\\')) {
+    return path.resolve(home, rawPath.slice(2));
+  }
+  return path.resolve(configDir, rawPath);
+}
+
+function listRealSkillDirs(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const names = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+    if (fs.existsSync(path.join(dir, entry.name, 'SKILL.md'))) {
+      names.push(entry.name);
+    }
+  }
+  return names.sort();
+}
+
 function installAntigravityCli(ctx) {
   const { say, note, warn, opts, repoRoot, results } = ctx;
   results.detected++;
@@ -1497,10 +1518,15 @@ function installAntigravityCli(ctx) {
   }
   const configDir = agyConfigDir(opts);
   const hooksPath = path.join(configDir, 'hooks.json');
+  const skillsJsonPath = path.join(configDir, 'skills.json');
+  const sharedSkillsDir = path.join(sharedAgentsDir(opts), 'skills');
   const script = path.join(configDir, AGY_PAYLOAD_DIR, 'hooks', 'caveman-antigravity.js');
 
   if (opts.dryRun) {
     installSharedClassicSkills(ctx);
+    if (opts.scope !== 'project') {
+      note(`  would register ${sharedSkillsDir} in ${skillsJsonPath}`);
+    }
     if (opts.withHooks !== false) {
       note(`  would install the owned caveman hook payload under ${path.join(configDir, AGY_PAYLOAD_DIR)}`);
       note(`  would merge a caveman entry into ${hooksPath}`);
@@ -1510,7 +1536,7 @@ function installAntigravityCli(ctx) {
     return;
   }
 
-  // Read hooks.json before writing files so an unreadable hooks.json leaves no orphan payload.
+  // Read hooks.json and skills.json before writing files so malformed JSON leaves no orphan payload.
   let doc = null;
   if (opts.withHooks !== false) {
     doc = SETTINGS.readSettings(hooksPath);
@@ -1521,9 +1547,37 @@ function installAntigravityCli(ctx) {
       return;
     }
   }
+  let skillsDoc = null;
+  if (opts.scope !== 'project') {
+    skillsDoc = SETTINGS.readSettings(skillsJsonPath);
+    if (!skillsDoc || (skillsDoc.entries !== undefined && !Array.isArray(skillsDoc.entries))) {
+      warn(`  ${skillsJsonPath} is unparseable or has an unexpected shape; left untouched.`);
+      results.failed.push(['antigravity-cli', `${skillsJsonPath} unparseable; nothing changed`]);
+      process.stdout.write('\n');
+      return;
+    }
+  }
 
   try {
     installSharedClassicSkills(ctx);
+
+    if (opts.scope !== 'project' && skillsDoc) {
+      const entries = Array.isArray(skillsDoc.entries) ? [...skillsDoc.entries] : [];
+      const target = path.resolve(sharedSkillsDir);
+      const home = os.homedir();
+      const alreadyListed = entries.some(
+        (entry) => entry && typeof entry.path === 'string' && resolveAgyEntryPath(entry.path, configDir, home) === target,
+      );
+      if (alreadyListed) {
+        note(`  ${skillsJsonPath} already references ${target}`);
+      } else {
+        const exclude = listRealSkillDirs(path.join(configDir, 'skills'));
+        entries.push(exclude.length > 0 ? { path: target, exclude } : { path: target });
+        skillsDoc.entries = entries;
+        SETTINGS.writeSettings(skillsJsonPath, skillsDoc);
+        note(`  registered ${target} in ${skillsJsonPath}`);
+      }
+    }
 
     if (opts.withHooks !== false) {
       OWNED.installOwned({

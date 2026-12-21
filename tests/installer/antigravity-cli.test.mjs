@@ -71,6 +71,10 @@ test('installs global skills once into ~/.agents/skills, hook runtime in ~/.gemi
   }
   assert.ok(fs.existsSync(otherAgySkill), 'unrelated agy skills preserved');
   assert.ok(fs.existsSync(otherSharedSkill), 'unrelated shared skills preserved');
+  const skillsManifest = JSON.parse(fs.readFileSync(path.join(configDir, 'skills.json'), 'utf8'));
+  assert.equal(skillsManifest.entries.length, 1);
+  assert.equal(skillsManifest.entries[0].path, sharedSkillsDir);
+  assert.deepEqual(skillsManifest.entries[0].exclude, ['impeccable']);
   for (const file of ['package.json', 'caveman-antigravity.js', 'caveman-config.js', 'caveman-parse.js']) {
     assert.deepEqual(
       fs.readFileSync(path.join(configDir, 'caveman', 'hooks', file)),
